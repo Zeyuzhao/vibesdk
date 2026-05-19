@@ -1601,19 +1601,20 @@ class SetupManager {
 		// Update the remoteBindings setting based on user preference
 		const remoteBindingsValue = this.config.useRemoteBindings ? 'true' : 'false';
 
-		// Look for the experimental.remoteBindings setting and update it
-		const remoteBindingsRegex = /experimental:\s*{\s*remoteBindings:\s*(true|false)\s*}/;
+		const remoteBindingsRegex = /remoteBindings:\s*(true|false)/;
 
 		if (remoteBindingsRegex.test(content)) {
 			content = content.replace(
 				remoteBindingsRegex,
-				`experimental: { remoteBindings: ${remoteBindingsValue} }`
+				`remoteBindings: ${remoteBindingsValue}`
 			);
-			console.log(`✅ Updated vite.config.ts remoteBindings to: ${remoteBindingsValue}`);
 		} else {
-			console.warn('⚠️  Could not find remoteBindings setting in vite.config.ts');
-			console.warn(`   Please manually set: experimental: { remoteBindings: ${remoteBindingsValue} }`);
+			content = content.replace(
+				/configPath:\s*'wrangler\.jsonc',/,
+				`configPath: 'wrangler.jsonc',\n\t\t\tremoteBindings: ${remoteBindingsValue},`
+			);
 		}
+		console.log(`✅ Updated vite.config.ts remoteBindings to: ${remoteBindingsValue}`);
 
 		writeFileSync(viteConfigPath, content, 'utf-8');
 		console.log('✅ vite.config.ts updated successfully');
