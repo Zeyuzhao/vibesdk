@@ -5,6 +5,7 @@ import { createApp } from './app';
 // import { sentryOptions } from './observability/sentry';
 import { DORateLimitStore as BaseDORateLimitStore } from './services/rate-limit/DORateLimitStore';
 import { getPreviewDomain } from './utils/urls';
+import { isDev } from './utils/envs';
 import { proxyToAiGateway } from './services/aigateway-proxy/controller';
 import { isOriginAllowed } from './config/security';
 import { proxyToSandbox } from './services/sandbox/request-handler';
@@ -144,29 +145,37 @@ const worker = {
 		// --- Pre-flight Checks ---
 
 		// 1. Critical configuration check: Ensure custom domain is set.
-        const previewDomain = getPreviewDomain(env);
-		if (!previewDomain || previewDomain.trim() === '') {
+		const url = new URL(request.url);
+		const { hostname, pathname } = url;
+		const isDevelopment = isDev(env);
+		const customDomain = env.CUSTOM_DOMAIN.trim();
+		const configuredPreviewDomain = getPreviewDomain(env).trim();
+		const previewDomain = configuredPreviewDomain || (isDevelopment ? hostname : '');
+		if ((!customDomain && !isDevelopment) || !previewDomain) {
 			logger.error('FATAL: env.CUSTOM_DOMAIN is not configured in wrangler.toml or the Cloudflare dashboard.');
 			return new Response('Server configuration error: Application domain is not set.', { status: 500 });
 		}
 
-		const url = new URL(request.url);
-		const { hostname, pathname } = url;
-
 		// 2. Security: Immediately reject any requests made via an IP address.
 		const ipRegex = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
-		if (ipRegex.test(hostname)) {
+		if (ipRegex.test(hostname) && !isDevelopment) {
 			return new Response('Access denied. Please use the assigned domain name.', { status: 403 });
 		}
 
 		// --- Domain-based Routing ---
 
 		// Normalize hostnames for both local development (localhost) and production.
+		const isLocalSubdomainRequest =
+			hostname.endsWith('.localhost') && hostname !== 'localhost';
 		const isMainDomainRequest =
-			hostname === env.CUSTOM_DOMAIN || hostname === 'localhost';
+			hostname === customDomain ||
+			hostname === 'localhost' ||
+			hostname === '127.0.0.1' ||
+			(isDevelopment &&
+				!hostname.endsWith(`.${previewDomain}`) &&
+				!isLocalSubdomainRequest);
 		const isSubdomainRequest =
-			hostname.endsWith(`.${previewDomain}`) ||
-			(hostname.endsWith('.localhost') && hostname !== 'localhost');
+			hostname.endsWith(`.${previewDomain}`) || isLocalSubdomainRequest;
 
 		// Route 1: Main Platform Request (e.g., build.cloudflare.dev or localhost)
 		if (isMainDomainRequest) {
